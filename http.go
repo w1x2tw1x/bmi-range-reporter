@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 )
 
@@ -27,17 +28,22 @@ func handleBMI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
-	kg, err := parseQueryFloat(q.Get(`kg`))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, BMIResponse{Error: err.Error()})
+	metric := q.Get(`kg`) != `` || q.Get(`cm`) != ``
+	imperial := q.Get(`lb`) != `` || q.Get(`in`) != ``
+	if metric && imperial {
+		writeJSON(w, http.StatusBadRequest, BMIResponse{Error: `choose metric or imperial`})
 		return
 	}
-	cm, err := parseQueryFloat(q.Get(`cm`))
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, BMIResponse{Error: err.Error()})
-		return
+	var m Measurement
+	var err error
+	switch {
+	case metric:
+		m, err = parseMetricQuery(q)
+	case imperial:
+		m, err = parseImperialQuery(q)
+	default:
+		err = errors.New(`missing measurements`)
 	}
-	m, err := ParseMetric(kg, cm)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, BMIResponse{Error: err.Error()})
 		return
@@ -48,6 +54,30 @@ func handleBMI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, BMIResponse{BMI: bmi, Category: Category(bmi)})
+}
+
+func parseMetricQuery(q url.Values) (Measurement, error) {
+	kg, err := parseQueryFloat(q.Get(`kg`))
+	if err != nil {
+		return Measurement{}, err
+	}
+	cm, err := parseQueryFloat(q.Get(`cm`))
+	if err != nil {
+		return Measurement{}, err
+	}
+	return ParseMetric(kg, cm)
+}
+
+func parseImperialQuery(q url.Values) (Measurement, error) {
+	lb, err := parseQueryFloat(q.Get(`lb`))
+	if err != nil {
+		return Measurement{}, err
+	}
+	in, err := parseQueryFloat(q.Get(`in`))
+	if err != nil {
+		return Measurement{}, err
+	}
+	return ParseImperial(lb, in)
 }
 
 func parseQueryFloat(raw string) (float64, error) {
